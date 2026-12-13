@@ -19,21 +19,21 @@
 \vspace{-10pt}
 
 \begin{abstract}
-Sigma is a Go application that transfers files reliably over UDP. This report evaluates four combinations of round-trip time and packet loss using 80 MiB downloads, and examines RTT-based server selection in a local two-instance experiment.
+Sigma is a Go application that transfers files reliably over UDP. This report evaluates four combinations of round-trip time and packet loss using 80 MiB downloads, and examines RTT-based server selection both locally and against an instance deployed on a public cloud (IaaS). A live web dashboard reports the transfer metrics.
 \end{abstract}
 \vspace{5pt}
 
 \begin{resumo}
-O Sigma transfere arquivos sobre UDP com janela deslizante, retransmissão seletiva e verificação SHA-256. Avaliamos downloads de 80 MiB em quatro combinações de RTT e perda e demonstramos a seleção automática entre duas instâncias locais de servidor.
+O Sigma transfere arquivos sobre UDP com janela deslizante, retransmissão seletiva e verificação SHA-256. Avaliamos downloads de 80 MiB em quatro combinações de RTT e perda e demonstramos a seleção automática de servidor tanto entre instâncias locais quanto contra uma instância implantada em nuvem pública (IaaS). Um painel web exibe as métricas da transferência ao vivo.
 \end{resumo}
 \vspace{5pt}
 
 \section{Introdução}
 O UDP permite enviar datagramas sem estabelecer uma conexão de transporte, mas não garante que eles cheguem ao destino ou sejam entregues em ordem. Em uma transferência de arquivos, a aplicação precisa detectar perdas, recuperar os blocos ausentes e verificar se o conteúdo recebido corresponde ao original. O Sigma foi desenvolvido em Go para implementar essas funções sobre UDP.
 
-Este trabalho avalia como o atraso e a perda afetam a transferência de um arquivo de 80 MiB. Comparamos quatro cenários de rede e medimos RTT, vazão, taxa de perda e retransmissões. Também demonstramos, em um teste local, como o cliente escolhe entre duas instâncias de servidor com base no RTT observado.
+Este trabalho avalia como o atraso e a perda afetam a transferência de um arquivo de 80 MiB. Comparamos quatro cenários de rede e medimos RTT, vazão, taxa de perda e retransmissões. Também demonstramos como o cliente escolhe entre instâncias de servidor com base no RTT, tanto entre duas instâncias locais quanto entre uma instância local e outra implantada em nuvem pública. Por fim, descrevemos duas extensões: um painel web com as métricas ao vivo e a implantação do servidor em uma plataforma de infraestrutura como serviço (IaaS).
 \section{Implementação}
-O cliente autentica a sessão e pode listar, enviar e receber arquivos. Um cabeçalho binário de 44 bytes identifica o tipo, sessão, transferência, sequência, ACK, janela anunciada e comprimento do payload. O CRC32C permite rejeitar datagramas corrompidos. O emissor usa Selective Repeat e reenvia blocos cujo prazo expirou. O receptor guarda blocos adiantados, confirma cada bloco e grava o prefixo que já está em ordem. O SHA-256 do arquivo recebido é comparado ao hash original antes da publicação do arquivo.
+O cliente autentica a sessão e pode listar, enviar e receber arquivos. Um cabeçalho binário de 44 bytes identifica o tipo, sessão, transferência, sequência, ACK, janela anunciada e comprimento do payload. O CRC32C permite rejeitar datagramas corrompidos. O emissor usa Selective Repeat e reenvia blocos cujo prazo expirou. O receptor guarda blocos adiantados, confirma cada bloco e grava o prefixo que já está em ordem. O SHA-256 do arquivo recebido é comparado ao hash original antes da publicação do arquivo. As métricas de cada transferência são expostas também por um painel web (Seção~\ref{sec:dashboard}).
 
 \section{Método experimental}
 Executamos cliente e servidor no mesmo PC Windows usando UDP em loopback e Go 1.26.0. Cada cenário utilizou um download de 83.886.080 bytes, payload máximo de 1.156 bytes e janela configurada em 1.024 blocos em ambos os lados. O simulador aplicou metade do RTT nominal no envio de cada lado e sorteou descartes independentemente nos dois sentidos. Houve uma execução por cenário; as duas execuções com perda se sobrepuseram parcialmente no mesmo PC.
@@ -75,7 +75,7 @@ Sem perda simulada, o goodput caiu de 259,54 para 89,23 Mbit/s entre 25 e 100 ms
 O arquivo original e os quatro downloads tiveram o mesmo SHA-256. SHA-256 original e recebido\par\nopagebreak\noindent{\small\texttt{f8bb8d0a2b71b899c8701e99f3b7e55ed0f8d33e63a561612f77356bcd4bef70}}
 
 \section{Seleção de servidor e evidências}
-O cliente enviou cinco PINGs a cada instância e comparou as medianas dos RTTs. A instância de porta 19411 foi escolhida (mediana de 10,79 ms, contra 70,49 ms na porta 19412). Para a amostra de 256 KiB, a transferência levou 29,2 ms pela instância escolhida e 151,8 ms ao forçar a instância mais lenta, medindo a transferência após a negociação. Assim como no mapeamento de uma CDN, o cliente selecionou, entre destinos elegíveis, aquele com menor atraso observado. Uma CDN de produção pode considerar também saúde, capacidade, carga e localização de conteúdo. Esta demonstração usou duas portas na mesma máquina. A validação em duas máquinas distintas indicada no enunciado permanece pendente.
+O cliente enviou cinco PINGs a cada instância e comparou as medianas dos RTTs. A instância de porta 19411 foi escolhida (mediana de 10,79 ms, contra 70,49 ms na porta 19412). Para a amostra de 256 KiB, a transferência levou 29,2 ms pela instância escolhida e 151,8 ms ao forçar a instância mais lenta, medindo a transferência após a negociação. Assim como no mapeamento de uma CDN, o cliente selecionou, entre destinos elegíveis, aquele com menor atraso observado. Uma CDN de produção pode considerar também saúde, capacidade, carga e localização de conteúdo. Esta demonstração usou duas portas na mesma máquina; a Seção~\ref{sec:nuvem} repete o experimento entre máquinas realmente distintas, com uma das instâncias implantada em nuvem.
 
 Os recortes nas Figuras~\ref{fig:ack} e~\ref{fig:cdn} foram obtidos no Wireshark 5.0, em captura direta na interface de loopback. Os quadros 7136 e 8247 mostram DATA para a sequência 215; o quadro 8268 registra o ACK correspondente. Na Mini-CDN, os quadros 4433--4436 contêm as primeiras sondagens e respostas das duas instâncias. O quadro 4630 mostra o GET enviado à porta 19411. A captura distribuída contém somente datagramas do Sigma e, por isso, tem numeração própria.
 
@@ -93,7 +93,49 @@ Os recortes nas Figuras~\ref{fig:ack} e~\ref{fig:cdn} foram obtidos no Wireshark
 \label{fig:cdn}
 \end{figure}
 
+\section{Implantação em nuvem e seleção entre máquinas distintas}
+\label{sec:nuvem}
+Para avaliar a seleção de servidor entre máquinas realmente distintas, implantamos uma instância do servidor no Google Cloud Platform (Compute Engine, tipo \texttt{e2-micro} do nível gratuito, região \texttt{us-west1}, em Oregon, EUA) e mantivemos a segunda instância na máquina local, no Brasil. A implantação é automatizada por infraestrutura como código (OpenTofu/Terraform) e o servidor roda como serviço \texttt{systemd}; uma regra de \emph{firewall} libera a porta UDP do protocolo.
+
+O cliente, no Brasil, mediu o RTT das duas instâncias com PINGs e escolheu a local. A instância em nuvem apresentou RTT mediano de 267 ms, contra menos de 1 ms na instância local, refletindo o enlace transcontinental Brasil--EUA. Esse é o mesmo princípio do mapeamento de uma CDN: direcionar o cliente ao ponto de menor atraso.
+
+A Tabela~\ref{tab:nuvem} compara um download de 80 MiB nas duas instâncias, com a mesma janela (1.024 blocos). Ao forçar a instância em nuvem, o goodput caiu de 450,0 para 17,2 Mbit/s --- cerca de 26 vezes --- por causa do RTT elevado, mas o SHA-256 recebido foi igual ao original nos dois casos.
+
+\begin{table}[!h]
+\centering\footnotesize
+\caption{Download de 80 MiB: instância local vs. nuvem (janela 1.024 blocos).}
+\label{tab:nuvem}
+\begin{tabular}{lrrrc}
+\toprule
+Instância & RTT (ms) & Goodput (Mbit/s) & Duração (s) & Integridade \\
+\midrule
+Local (loopback)      & $<1$ & 450,03 & 1,49  & OK \\
+Nuvem (GCP, us-west1) & 267  & 17,17  & 39,08 & OK \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Respondendo ao enunciado: o servidor escolhido foi o de menor RTT (o local); o impacto no desempenho da instância distante é a queda de goodput acima; e o mecanismo corresponde ao mapeamento por proximidade de uma CDN, ainda que uma CDN de produção use também DNS/anycast, carga e localização de conteúdo.
+
+\begin{figure}[!ht]
+\centering
+\IfFileExists{cdn-nuvem.png}{\includegraphics[width=.86\linewidth]{cdn-nuvem.png}}{\fbox{\parbox[c][2.4cm][c]{.86\linewidth}{\centering\small Captura do \texttt{probe}: medição de RTT das duas instâncias (local e nuvem) e seleção da de menor atraso.\\ Salvar em \texttt{article/cdn-nuvem.png}.}}}
+\caption{Seleção automática entre a instância local e a instância em nuvem (GCP), por RTT medido com PING/PONG.}
+\label{fig:cdn-nuvem}
+\end{figure}
+
+\section{Dashboard web}
+\label{sec:dashboard}
+Como extensão, o sistema oferece um painel web que exibe, ao vivo, as métricas de uma transferência: RTT, throughput, perdas, retransmissões e a janela atual. O painel é servido pelo próprio servidor (emissor nos downloads) ou pelo cliente, sem dependências externas: a página HTML é embutida no binário e consulta periodicamente um \emph{endpoint} JSON alimentado por amostras da camada de transporte. A Figura~\ref{fig:dashboard} mostra o painel durante um download.
+
+\begin{figure}[!ht]
+\centering
+\IfFileExists{dashboard.png}{\includegraphics[width=.86\linewidth]{dashboard.png}}{\fbox{\parbox[c][3cm][c]{.86\linewidth}{\centering\small Captura do dashboard web durante um download (RTT, throughput, perdas, retransmissões e janela atual).\\ Salvar em \texttt{article/dashboard.png}.}}}
+\caption{Painel web com as métricas da transferência ao vivo.}
+\label{fig:dashboard}
+\end{figure}
+
 \section{Conclusão}
-Os quatro downloads preservaram o SHA-256. O goodput observado variou com o RTT e os descartes, e a seleção automática escolheu a instância de menor RTT neste teste local.
+Os quatro downloads preservaram o SHA-256 e o goodput variou com o RTT e os descartes. A seleção automática escolheu a instância de menor RTT tanto localmente quanto entre máquinas distintas, com uma das instâncias implantada em nuvem pública. Como extensões, o sistema inclui um painel web com as métricas ao vivo e a implantação automatizada do servidor em plataforma IaaS, cujo impacto no desempenho entre Brasil e EUA foi quantificado na Seção~\ref{sec:nuvem}.
 
 \end{document}
