@@ -11,6 +11,30 @@ Documentos relacionados: [especificação do protocolo](protocolo.md) ·
 
 ---
 
+## 0. Atalhos com `make`
+
+Há um `Makefile` na raiz que encapsula os comandos abaixo. Veja todos com
+`make help`. Os principais:
+
+| Comando | O que faz |
+| --- | --- |
+| `make init` | compila, cria o arquivo de teste e sobe o servidor (com dashboard) |
+| `make server` | sobe um servidor (foreground) |
+| `make list` | lista os arquivos do servidor |
+| `make downloadFile FILE=x` | baixa um arquivo (`get`) |
+| `make sendFile SRC=caminho` | envia um arquivo (`put`) |
+| `make probe` / `make mini-cdn` | seleção por RTT / 2 servidores locais + probe |
+| `make cloud-probe` / `make cloud-download` | compara/baixa do servidor na nuvem |
+| `make scenario1..4` / `make perf` | cenários de desempenho (CSV em `results/`) |
+| `make window-compare` | stop-and-wait (janela 1) vs. janela deslizante (1024) |
+| `make test` / `vet` / `lint` / `race` / `fuzz` | testes automatizados |
+| `make report` | compila o relatório |
+
+Qualquer parâmetro é sobrescrevível, ex.: `make downloadFile FILE=foto.png
+SERVER=1.2.3.4:9000`. As seções abaixo detalham os comandos equivalentes.
+
+---
+
 ## 1. Pré-requisitos e build
 
 O `go` vem do ambiente Nix (não está no PATH por padrão).

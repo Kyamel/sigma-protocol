@@ -25,6 +25,11 @@ nix-shell
 
 ## Executar
 
+Há um `Makefile` na raiz com atalhos para tudo (`make help` lista todos):
+`make init` (sobe o servidor), `make downloadFile`/`make sendFile`,
+`make probe`/`make mini-cdn`, `make scenario1..4`/`make perf`, `make test`,
+`make report`. Os comandos equivalentes, passo a passo:
+
 ```sh
 go build -o bin/ ./cmd/...
 
