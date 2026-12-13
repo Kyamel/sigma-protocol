@@ -8,6 +8,9 @@ Trabalho de Redes de Computadores II: transferência confiável de arquivos sobr
 - [Especificação do protocolo](docs/protocolo.md)
 - [Aplicação, arquivos, autenticação e mini-CDN](docs/aplicacao.md)
 - [Integração transporte ↔ aplicação](docs/integracao.md)
+- [Mini-CDN em duas máquinas — passo a passo](docs/miniCdn.md)
+- [Deploy na nuvem (Google Cloud Always Free, 1 VM)](deploy/gcp/README.md)
+- [Dashboard web](docs/dashboard.md)
 - [Modelo SBC](article/main.tex)
 
 ## Ambiente
@@ -46,6 +49,11 @@ $C -csv metricas.csv get teste.bin        # grava métricas da transferência
 As flags vêm antes do comando; use `-h` para ver todas. `-sim-loss` e
 `-sim-delay` simulam perda/atraso na própria aplicação, para testes sem
 `tc netem`. Detalhes do fluxo em [docs/aplicacao.md](docs/aplicacao.md).
+
+Dashboard web ao vivo (RTT, throughput, perdas, retransmissões e janela):
+adicione `-dashboard :8080` ao servidor (emissor no download) ou ao cliente, e
+abra `http://localhost:8080`. Ver [docs/dashboard.md](docs/dashboard.md). Para o
+teste da mini-CDN em duas máquinas, ver [docs/miniCdn.md](docs/miniCdn.md).
 
 > A transferência ainda usa o stub stop-and-wait de `internal/xfer`; a troca
 > pelo Selective Repeat está descrita em [docs/integracao.md](docs/integracao.md).

@@ -103,6 +103,36 @@ func Send(ctx context.Context, conn PacketConn, peer net.Addr, ids IDs,
 	ticker := time.NewTicker(tickInterval)
 	defer ticker.Stop()
 
+	// emit publica uma amostra do estado atual para o dashboard (se configurado).
+	// Roda no goroutine do emissor, então lê só o estado deste goroutine; st.Corrupt
+	// é escrito pela leitora e por isso fica de fora das amostras ao vivo.
+	emit := func(finished bool) {
+		if cfg.OnProgress == nil {
+			return
+		}
+		elapsed := time.Since(start)
+		doneBytes := int64(sendBase) * int64(files.BlockSize)
+		if doneBytes > size {
+			doneBytes = size
+		}
+		var mbps float64
+		if elapsed > 0 {
+			mbps = float64(doneBytes) * 8 / elapsed.Seconds() / 1e6
+		}
+		snap := Snapshot{
+			Role: "emissor", Blocks: total, Bytes: size, Done: sendBase,
+			Elapsed: elapsed, ThroughputMbps: mbps,
+			Window: effWindow(), PeerWindow: peerWindow, Inflight: uint32(len(inflight)),
+			DataSent: st.DataSent, Retransmissions: st.Retransmissions, AcksReceived: st.AcksReceived,
+			RTTSamples: rtt.n, Finished: finished,
+		}
+		if rtt.n > 0 {
+			snap.RTTMin, snap.RTTMax, snap.RTTAvg = rtt.min, rtt.max, rtt.sum/time.Duration(rtt.n)
+		}
+		cfg.OnProgress(snap)
+	}
+	emit(false)
+
 	// Fase de dados.
 	for sendBase < total {
 		// Envia enquanto houver espaço na janela.
@@ -146,6 +176,7 @@ func Send(ctx context.Context, conn PacketConn, peer net.Addr, ids IDs,
 				rtt.fill(&st)
 				return st, err
 			}
+			emit(false)
 			if time.Since(lastProgress) > cfg.Idle {
 				rtt.fill(&st)
 				return st, fmt.Errorf("%w: sem ACK por %v", ErrTimeout, cfg.Idle)
@@ -160,6 +191,7 @@ func Send(ctx context.Context, conn PacketConn, peer net.Addr, ids IDs,
 	err := sendFin(ctx, conn, peer, ids, total, in, out, rto, cfg)
 	rtt.fill(&st)
 	st.Duration = time.Since(start)
+	emit(true)
 	return st, err
 }
 

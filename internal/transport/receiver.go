@@ -52,6 +52,36 @@ func Receive(ctx context.Context, conn PacketConn, peer net.Addr, ids IDs,
 	var rcvBase uint32
 	var start time.Time
 
+	// emit publica uma amostra do estado atual para o dashboard (se configurado).
+	// Roda no único goroutine do receptor, então lê seu próprio estado sem corrida.
+	var lastEmit time.Time
+	emit := func(finished bool) {
+		if cfg.OnProgress == nil {
+			return
+		}
+		var elapsed time.Duration
+		if !start.IsZero() {
+			elapsed = time.Since(start)
+		}
+		doneBytes := int64(rcvBase) * int64(files.BlockSize)
+		if doneBytes > size {
+			doneBytes = size
+		}
+		var mbps float64
+		if elapsed > 0 {
+			mbps = float64(doneBytes) * 8 / elapsed.Seconds() / 1e6
+		}
+		cfg.OnProgress(Snapshot{
+			Role: "receptor", Blocks: total, Bytes: size, Done: rcvBase,
+			Elapsed: elapsed, ThroughputMbps: mbps,
+			Window:       window - uint32(len(bufm)),
+			DataReceived: st.DataReceived, Duplicates: st.Duplicates,
+			OutOfWindow: st.OutOfWindow, Corrupt: st.Corrupt,
+			Finished: finished,
+		})
+		lastEmit = time.Now()
+	}
+
 	for {
 		h, p, err := readOne(ctx, conn, buf, ids, time.Now().Add(cfg.Idle), &st.Corrupt)
 		if err != nil {
@@ -96,6 +126,9 @@ func Receive(ctx context.Context, conn PacketConn, peer net.Addr, ids IDs,
 				// h.Seq >= rcvBase+window: fora da janela. Descarta sem ACK.
 				st.OutOfWindow++
 			}
+			if time.Since(lastEmit) >= 50*time.Millisecond {
+				emit(false)
+			}
 		case wire.TypeFin:
 			if h.Seq != total || rcvBase != total {
 				continue // FIN prematuro: ainda faltam blocos. O emissor insiste.
@@ -110,6 +143,7 @@ func Receive(ctx context.Context, conn PacketConn, peer net.Addr, ids IDs,
 			}
 			reply(wire.Header{Type: wire.TypeFinAck, Ack: total})
 			st.Duration = time.Since(start)
+			emit(true)
 			linger(ctx, conn, buf, ids, cfg.Linger, &st.Corrupt, func() {
 				reply(wire.Header{Type: wire.TypeFinAck, Ack: total})
 			})

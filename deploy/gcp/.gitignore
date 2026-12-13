@@ -1,0 +1,7 @@
+# Estado e segredos do Terraform/OpenTofu — nunca versionar.
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log

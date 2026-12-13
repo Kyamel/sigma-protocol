@@ -1,0 +1,23 @@
+# Copie para terraform.tfvars e preencha. NÃO versione o terraform.tfvars.
+
+# ID do projeto (Console → seletor de projeto; é o ID, não o número).
+project = "meu-projeto-123456"
+
+# Região/zona. Para e2-micro GRÁTIS, use us-west1, us-central1 ou us-east1.
+region = "us-central1"
+zone   = "us-central1-a"
+
+# Chave SSH pública (o par privado é usado por deploy.sh).
+ssh_public_key = "~/.ssh/id_ed25519.pub"
+
+# Usuário Linux criado na VM (pode deixar o padrão "sigma").
+# ssh_user = "sigma"
+
+# Opcional: restrinja o acesso ao seu IP público.
+# client_cidr = "SEU.IP.PUBLICO/32"
+
+# Padrões:
+# machine_type   = "e2-micro"
+# image          = "ubuntu-os-cloud/ubuntu-2204-lts"
+# udp_port       = 9000
+# dashboard_port = 8080

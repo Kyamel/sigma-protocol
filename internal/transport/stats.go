@@ -33,6 +33,45 @@ type Stats struct {
 	Duration time.Duration // do início da transferência ao FIN_ACK
 }
 
+// Snapshot é uma amostra do estado de uma transferência ao vivo, usada pelo
+// dashboard web (seção 8 do enunciado: RTT, throughput, perdas, retransmissões
+// e janela atual). O emissor e o receptor preenchem os campos que cada papel
+// conhece; os demais ficam zerados. File, Transfer e UpdatedAt são preenchidos
+// pela aplicação (o hook do dashboard), não pelo transporte.
+type Snapshot struct {
+	Role     string // "emissor" ou "receptor"
+	File     string // nome do arquivo (preenchido pela aplicação)
+	Transfer uint64 // Transfer ID (preenchido pela aplicação)
+
+	Blocks uint32 // total de blocos do arquivo
+	Bytes  int64  // tamanho do arquivo em bytes
+	Done   uint32 // blocos já concluídos em ordem (sendBase no emissor, rcvBase no receptor)
+
+	Elapsed        time.Duration // tempo decorrido desde o primeiro bloco
+	ThroughputMbps float64       // bytes concluídos * 8 / Elapsed (Mbit/s)
+
+	// Janela.
+	Window     uint32 // emissor: janela efetiva atual; receptor: janela anunciada
+	PeerWindow uint32 // emissor: última janela anunciada pelo par
+	Inflight   uint32 // emissor: blocos enviados ainda sem ACK
+
+	// Confiabilidade.
+	DataSent        uint64 // emissor
+	Retransmissions uint64 // emissor
+	AcksReceived    uint64 // emissor
+	DataReceived    uint64 // receptor
+	Duplicates      uint64 // receptor
+	OutOfWindow     uint64 // receptor
+	Corrupt         uint64 // receptor (datagramas rejeitados por wire.Decode)
+
+	// RTT amostrado pelo emissor (regra de Karn).
+	RTTAvg, RTTMin, RTTMax time.Duration
+	RTTSamples             uint64
+
+	Finished  bool      // true na última amostra (transferência concluída)
+	UpdatedAt time.Time // instante da amostra (preenchido pela aplicação)
+}
+
 // rttAccumulator acumula amostras de RTT para o Stats.
 type rttAccumulator struct {
 	min, max, sum time.Duration

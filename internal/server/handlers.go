@@ -250,7 +250,7 @@ func (s *Server) doGet(ctx context.Context, sess *session, p []byte, addr net.Ad
 		log := s.log.With("op", "GET", "arquivo", meta.Name, "cliente", addr.String(),
 			"transfer", fmt.Sprintf("%016x", ids.Transfer))
 		log.Info("início do envio", "bytes", size, "sha256_original", hex.EncodeToString(sum[:]))
-		st, err := xfer.Send(ctx, vc, addr, ids, f, size, s.cfg.Xfer)
+		st, err := xfer.Send(ctx, vc, addr, ids, f, size, s.xferConfig(meta.Name, ids))
 		s.endTransfer(sess, ids, vc, nil)
 		if err != nil {
 			log.Error("envio falhou", "erro", err, "retransmissões", st.Retransmissions)
@@ -281,7 +281,7 @@ func (s *Server) doPut(ctx context.Context, sess *session, p []byte, addr net.Ad
 		log := s.log.With("op", "PUT", "arquivo", meta.Name, "cliente", addr.String(),
 			"transfer", fmt.Sprintf("%016x", ids.Transfer))
 		log.Info("início do recebimento", "bytes", meta.Size, "sha256_original", hex.EncodeToString(meta.SHA256[:]))
-		st, err := xfer.Receive(ctx, vc, addr, ids, sink, meta.Size, s.cfg.Xfer, sink.Commit)
+		st, err := xfer.Receive(ctx, vc, addr, ids, sink, meta.Size, s.xferConfig(meta.Name, ids), sink.Commit)
 
 		// Resposta final guardada para FIN repetido depois do fim.
 		var final wire.Header
@@ -310,6 +310,16 @@ func (s *Server) doPut(ctx context.Context, sess *session, p []byte, addr net.Ad
 
 // fail adapta uma resposta de erro ao retorno de doGet/doPut (sem transferência).
 func fail(h wire.Header, p []byte) (wire.Header, []byte, func()) { return h, p, nil }
+
+// xferConfig devolve a configuração de transferência com o hook de progresso
+// (dashboard) desta transferência, sem alterar a configuração compartilhada.
+func (s *Server) xferConfig(name string, ids xfer.IDs) xfer.Config {
+	cfg := s.cfg.Xfer
+	if s.cfg.Progress != nil {
+		cfg.OnProgress = s.cfg.Progress(name, ids.Transfer)
+	}
+	return cfg
+}
 
 func statsAttrs(st xfer.Stats) []any {
 	a := []any{"bytes", st.Bytes, "duração", st.Duration.Round(time.Millisecond),

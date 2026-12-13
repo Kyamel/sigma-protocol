@@ -23,6 +23,12 @@ type Config struct {
 	MaxRetries int           // retransmissões do mesmo bloco antes de desistir
 	Idle       time.Duration // tempo máximo sem nenhum datagrama válido do par
 	Linger     time.Duration // receptor: tempo respondendo FIN repetido após o FIN_ACK
+
+	// OnProgress, se não nulo, é chamado periodicamente (emissor e receptor)
+	// com uma amostra do estado da transferência ao vivo — a fonte de dados do
+	// dashboard web (internal/dashboard). É chamado a partir do goroutine da
+	// própria transferência, então deve retornar rápido e não bloquear.
+	OnProgress func(Snapshot)
 }
 
 // DefaultConfig são os valores usados quando um campo vem zerado.

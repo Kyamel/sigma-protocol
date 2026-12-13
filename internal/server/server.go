@@ -42,6 +42,12 @@ type Config struct {
 	MaxSessions  int           // padrão 64
 	MaxTransfers int           // transferências simultâneas (padrão 16)
 	Logger       *slog.Logger  // padrão slog.Default()
+
+	// Progress, se não nulo, devolve um hook de progresso por transferência
+	// (tipicamente dashboard.Dashboard.Hook). O servidor o liga em
+	// transport.Config.OnProgress de cada GET/PUT. Mantém o servidor
+	// desacoplado do pacote dashboard.
+	Progress func(name string, transfer uint64) func(transport.Snapshot)
 }
 
 // Server é um servidor Sigma ligado a um socket.

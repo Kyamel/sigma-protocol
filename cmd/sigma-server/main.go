@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/PedroAlvesPaula/sigma-protocol/internal/dashboard"
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/files"
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/server"
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/transport"
@@ -29,6 +30,7 @@ func main() {
 	window := flag.Int("window", xfer.DefaultConfig.Window, "janela de transmissão em blocos")
 	rto := flag.Duration("rto", xfer.DefaultConfig.RTO, "timeout de retransmissão")
 	debug := flag.Bool("v", false, "log detalhado")
+	dash := flag.String("dashboard", "", "endereço HTTP do dashboard web (ex.: :8080); vazio desliga")
 	// Simulação de rede na própria aplicação (para testes sem tc netem).
 	loss := flag.Float64("sim-loss", 0, "simulação: probabilidade de descartar cada datagrama enviado (0 a 1)")
 	delay := flag.Duration("sim-delay", 0, "simulação: atraso adicionado a cada datagrama enviado")
@@ -40,13 +42,13 @@ func main() {
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level}))
 
-	if err := run(log, *bind, *dir, *window, *rto, *loss, *delay); err != nil {
+	if err := run(log, *bind, *dir, *window, *rto, *loss, *delay, *dash); err != nil {
 		log.Error("encerrando", "erro", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, bind, dir string, window int, rto time.Duration, loss float64, delay time.Duration) error {
+func run(log *slog.Logger, bind, dir string, window int, rto time.Duration, loss float64, delay time.Duration, dashAddr string) error {
 	password := os.Getenv("SIGMA_PASSWORD")
 	if password == "" {
 		return fmt.Errorf("defina a senha em SIGMA_PASSWORD")
@@ -86,12 +88,18 @@ func run(log *slog.Logger, bind, dir string, window int, rto time.Duration, loss
 	}
 	defer conn.Close()
 
-	srv, err := server.New(conn, server.Config{
+	cfg := server.Config{
 		Catalog:  cat,
 		Password: password,
 		Xfer:     xfer.Config{Window: window, RTO: rto},
 		Logger:   log,
-	})
+	}
+	var dash *dashboard.Dashboard
+	if dashAddr != "" {
+		dash = dashboard.New("servidor")
+		cfg.Progress = dash.Hook
+	}
+	srv, err := server.New(conn, cfg)
 	if err != nil {
 		return err
 	}
@@ -102,6 +110,26 @@ func run(log *slog.Logger, bind, dir string, window int, rto time.Duration, loss
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if dash != nil {
+		addr, err := dash.Serve(ctx, dashAddr)
+		if err != nil {
+			return fmt.Errorf("dashboard: %w", err)
+		}
+		log.Info("dashboard web no ar", "url", "http://"+httpHost(addr))
+	}
 	log.Info("servidor no ar", "endereço", udp.LocalAddr().String(), "janela", window)
 	return srv.Serve(ctx)
+}
+
+// httpHost torna o endereço de escuta amigável para o navegador: endereços
+// "qualquer interface" (vazio, 0.0.0.0, ::) viram localhost.
+func httpHost(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return net.JoinHostPort(host, port)
 }

@@ -21,12 +21,14 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/client"
+	"github.com/PedroAlvesPaula/sigma-protocol/internal/dashboard"
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/discovery"
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/files"
 	"github.com/PedroAlvesPaula/sigma-protocol/internal/transport"
@@ -34,15 +36,16 @@ import (
 )
 
 type options struct {
-	servers string
-	server  string
-	out     string
-	window  int
-	rto     time.Duration
-	pings   int
-	csvPath string
-	loss    float64
-	delay   time.Duration
+	servers   string
+	server    string
+	out       string
+	window    int
+	rto       time.Duration
+	pings     int
+	csvPath   string
+	loss      float64
+	delay     time.Duration
+	dashboard string
 }
 
 func main() {
@@ -56,6 +59,7 @@ func main() {
 	flag.StringVar(&o.csvPath, "csv", "", "acrescenta uma linha de métricas da transferência neste CSV")
 	flag.Float64Var(&o.loss, "sim-loss", 0, "simulação: probabilidade de descartar cada datagrama enviado (0 a 1)")
 	flag.DurationVar(&o.delay, "sim-delay", 0, "simulação: atraso adicionado a cada datagrama enviado")
+	flag.StringVar(&o.dashboard, "dashboard", "", "endereço HTTP do dashboard web (ex.: :8081); mostra a transferência ao vivo em get/put")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "uso: %s [flags] probe | list | get NOME | put CAMINHO\n\nflags:\n", os.Args[0])
 		flag.PrintDefaults()
@@ -120,9 +124,24 @@ func run(ctx context.Context, o options, args []string) error {
 		line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		password = strings.TrimRight(line, "\r\n")
 	}
+	xcfg := xfer.Config{Window: o.window, RTO: o.rto}
+	var dash *dashboard.Dashboard
+	if o.dashboard != "" && (cmd == "get" || cmd == "put") {
+		dash = dashboard.New("cliente")
+		url, derr := dash.Serve(ctx, o.dashboard)
+		if derr != nil {
+			return fmt.Errorf("dashboard: %w", derr)
+		}
+		name := args[1]
+		if cmd == "put" {
+			name = filepath.Base(args[1])
+		}
+		xcfg.OnProgress = dash.Hook(name, 0)
+		fmt.Fprintf(os.Stderr, "dashboard web: http://%s\n", httpHost(url))
+	}
 	c := client.New(conn, server, client.Config{
 		Password: password,
-		Xfer:     xfer.Config{Window: o.window, RTO: o.rto},
+		Xfer:     xcfg,
 	})
 	if err := c.Login(ctx); err != nil {
 		return err
@@ -151,13 +170,38 @@ func run(ctx context.Context, o options, args []string) error {
 		defer dst.Close()
 		res, err := c.Get(ctx, args[1], dst)
 		report("GET", server, res, err, o.csvPath)
+		waitDashboard(ctx, dash)
 		return err
 	case "put":
 		res, err := c.Put(ctx, args[1])
 		report("PUT", server, res, err, o.csvPath)
+		waitDashboard(ctx, dash)
 		return err
 	}
 	return nil
+}
+
+// waitDashboard mantém o processo (e o dashboard) no ar após a transferência,
+// para que a última amostra continue visível, até Ctrl-C.
+func waitDashboard(ctx context.Context, dash *dashboard.Dashboard) {
+	if dash == nil {
+		return
+	}
+	fmt.Fprintln(os.Stderr, "transferência concluída; dashboard ainda no ar (Ctrl-C para encerrar)")
+	<-ctx.Done()
+}
+
+// httpHost torna o endereço de escuta amigável para o navegador: endereços
+// "qualquer interface" (vazio, 0.0.0.0, ::) viram localhost.
+func httpHost(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	return net.JoinHostPort(host, port)
 }
 
 // chooseServer aplica a seleção da mini-CDN, ou usa -server.
