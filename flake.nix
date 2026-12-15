@@ -36,9 +36,8 @@
               iproute2 tcpdump wireshark-cli
             ];
             GOTOOLCHAIN = "local";
-            # Entra no zsh apenas em shell interativo (`nix develop`), para que
-            # `nix develop path:. -c <cmd>` (ex.: go test, scripts de experimento)
-            # continue executando o comando em vez de trocar para um shell.
+            # So troca de shell no modo interativo, para `nix develop -c <cmd>`
+            # continuar rodando o comando.
             shellHook = ''
               export SHELL=${pkgs.zsh}/bin/zsh
               if [[ $- == *i* ]]; then

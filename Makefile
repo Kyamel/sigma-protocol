@@ -1,8 +1,8 @@
 # Rode `make` para ver os alvos. Parametros podem ser sobrescritos na linha de
 # comando, ex.: make downloadFile FILE=foto.png WINDOW=512
 #
-# LOSS/DELAY usam o simulador embutido nos binarios (-sim-loss/-sim-delay)
-# para os cenarios rodarem sem root, o que tc netem exigiria.
+# LOSS/DELAY usam o simulador embutido nos binarios, entao nao precisa de root
+# nem de tc netem.
 PASSWORD ?= segredo
 BIND     ?= 127.0.0.1:9000
 SERVER   ?= 127.0.0.1:9000
@@ -21,17 +21,16 @@ DELAY    ?=
 CLOUD    ?= 136.66.39.190
 SSH_USER ?= pedroalves
 RESULTS  ?= results
+HOLD     ?=
 
-# Usa o go do PATH; so recorre ao ambiente Nix do projeto se nao houver go
-# instalado. Assim roda em qualquer Linux com Go, com ou sem Nix.
 GO         := $(shell command -v go 2>/dev/null || echo "nix develop path:. -c go")
-# O projeto e Go puro; sem cgo nao precisa de gcc e os binarios saem estaticos.
+# Sem cgo os binarios saem estaticos e nao precisa de gcc.
 export CGO_ENABLED := 0
 SERVER_BIN := bin/sigma-server
 CLIENT_BIN := bin/sigma-client
 export SIGMA_PASSWORD := $(PASSWORD)
 
-# So passa a flag quando o parametro foi definido, para valer o padrao do binario.
+# Parametro vazio = flag omitida, vale o padrao do binario.
 RTO_FLAG   := $(if $(RTO),-rto $(RTO),)
 LOSS_FLAG  := $(if $(LOSS),-sim-loss $(LOSS),)
 DELAY_FLAG := $(if $(DELAY),-sim-delay $(DELAY),)
@@ -54,7 +53,7 @@ help: ## mostra esta ajuda
 	  | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-15s\033[0m %s\n", $$1, $$2}'
 	@echo
 	@echo "Parametros (sobrescreva com VAR=valor): PASSWORD BIND SERVER SERVERS"
-	@echo "  DIR OUT WINDOW FILE SRC DASH PINGS SIZE RTO LOSS DELAY CLOUD."
+	@echo "  DIR OUT WINDOW FILE SRC DASH PINGS SIZE RTO LOSS DELAY CLOUD HOLD."
 
 build: ## compila os binarios (bin/sigma-server, bin/sigma-client)
 	$(GO) build -o bin/ ./cmd/...
@@ -90,7 +89,7 @@ sendFile: build ## envia $(SRC) para o servidor
 	$(CLIENT_BIN) -server $(SERVER) -window $(WINDOW) $(RTO_FLAG) $(LOSS_FLAG) $(DELAY_FLAG) put $(SRC)
 
 probe: build ## mede o RTT dos servidores em $(SERVERS) e mostra a escolha (mini-CDN)
-	$(CLIENT_BIN) -servers $(SERVERS) -pings $(PINGS) probe
+	$(CLIENT_BIN) -servers $(CLOUD):9000,$(SERVERS) -pings $(PINGS) probe
 
 mini-cdn: build test-file ## sobe 2 servidores locais (9000 perto, 9001 +40ms), roda o probe e deixa no ar
 	echo "subindo servidor A (127.0.0.1:9000) e B (127.0.0.1:9001, +40ms de atraso)..."
@@ -114,15 +113,20 @@ cloud-download: build ## baixa $(FILE) direto do servidor na nuvem ($(CLOUD))
 deploy: ## (re)implanta o servidor na VM da nuvem via SSH (deploy/gcp/deploy.sh)
 	cd deploy/gcp && SIGMA_IP=$(CLOUD) SIGMA_SSH_USER=$(SSH_USER) SIGMA_PASSWORD=$(PASSWORD) ./deploy.sh
 
-# Cenarios da secao 6 do enunciado. Os dois lados aplicam o atraso, entao o
-# RTT e 2x sim-delay, e a perda vale nos dois sentidos.
+# Cenarios de desempenho. Cliente e servidor aplicam o atraso, entao o RTT e
+# 2x sim-delay. HOLD=1 mantem o servidor no ar depois da transferencia.
 define run_scenario
 	mkdir -p $(OUT) $(RESULTS)
 	rm -f "$(OUT)/$(FILE)"
-	$(SERVER_BIN) -bind 127.0.0.1:9000 -dir $(DIR) -window $(WINDOW) -rto 200ms $(1) & SRV=$$!
+	$(SERVER_BIN) -bind 127.0.0.1:9000 -dir $(DIR) -window $(WINDOW) -rto 200ms $(DASH_FLAG) $(1) & SRV=$$!
 	trap 'kill $$SRV 2>/dev/null || true' EXIT INT TERM
 	sleep 1
+	$(if $(DASH),echo "dashboard: http://localhost$(DASH)")
 	$(CLIENT_BIN) -server 127.0.0.1:9000 -o $(OUT) -window $(WINDOW) -rto 200ms $(1) -csv $(RESULTS)/$(2).csv get $(FILE); rc=$$?
+	if [ -n "$(HOLD)" ]; then
+	  echo "servidor segue no ar (HOLD=1): http://localhost$(DASH)  (Ctrl-C para encerrar)"
+	  wait $$SRV 2>/dev/null || true
+	fi
 	kill $$SRV 2>/dev/null || true
 	wait $$SRV 2>/dev/null || true
 	exit $$rc
